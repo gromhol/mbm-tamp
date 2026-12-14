@@ -1,4 +1,4 @@
-/* Fence Monitor v19: compact weather headers and print layout. Uses the existing calc(). */
+/* Fence Monitor v20: landscape print layout and weather icons. Uses the existing calc(). */
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -15,7 +15,7 @@
   style.textContent = `
     #fm-print { display:none; }
     .fm-weather { display:flex; align-items:center; justify-content:center; gap:3px; margin-top:3px; color:#53677b; font-weight:400; font-size:11px; line-height:1.15; }
-    .fm-weather svg { width:13px!important; height:13px!important; display:inline-block!important; flex:none; }
+    .fm-weather svg { width:17px!important; height:17px!important; display:inline-block!important; flex:none; }
     .fm-weather abbr { text-decoration:none; }
     @media screen {
       .fm-obsolete { display:none!important; }
@@ -47,13 +47,13 @@
       }
     }
     @media print {
-      @page { size:A4 portrait; margin:12mm 12mm 13mm; }
+      @page { size:A4 landscape; margin:10mm 12mm 10mm; }
       html,body { background:#fff!important; color:#17283b!important; margin:0!important; padding:0!important; }
       main { max-width:none!important; width:auto!important; margin:0!important; padding:0!important; }
       main > :not(#fm-print) { display:none!important; }
       #fm-print { display:block!important; font:10pt/1.35 system-ui,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
       #fm-print * { box-sizing:border-box; }
-      #fm-print .fm-sheet { margin:0; padding:0; border:0; border-radius:0; break-after:page; page-break-after:always; break-inside:avoid; }
+      #fm-print .fm-sheet { margin:0; padding:0; border:0; border-radius:0; break-after:page; page-break-after:always; break-inside:avoid; min-height:184mm; display:flex; flex-direction:column; }
       #fm-print .fm-sheet:last-child { break-after:auto; page-break-after:auto; }
       #fm-print .fm-kicker { font-size:9pt; font-weight:600; color:#53677b; margin:0 0 2mm; }
       #fm-print h1 { font-size:20pt; line-height:1.15; margin:0 0 3mm; }
@@ -62,12 +62,20 @@
       #fm-print p { margin:0 0 2mm; line-height:1.35; }
       #fm-print .fm-note { color:#53677b; font-size:9pt; }
       #fm-print .fm-rule { border-top:1px solid #d5dfe8; margin:3mm 0; }
-      #fm-print .fm-footer { color:#53677b; border-top:1px solid #d5dfe8; padding-top:2mm; margin-top:3mm; font-size:8pt; display:flex; justify-content:space-between; }
+      #fm-print .fm-footer { color:#53677b; border-top:1px solid #d5dfe8; padding-top:2mm; margin-top:auto; font-size:8pt; display:flex; justify-content:space-between; }
       #fm-print svg { display:block; width:100%; height:auto; overflow:visible; }
-      #fm-print .fm-plan svg { max-height:121mm; }
+      #fm-print .fm-plan-layout { display:grid; grid-template-columns:minmax(0,3.3fr) minmax(0,1fr); align-items:start; gap:5mm; margin:1mm 0 3mm; }
+      #fm-print .fm-plan { min-width:0; }
+      #fm-print .fm-plan svg { max-height:139mm; }
+      #fm-print .fm-plan-aside { padding:3mm; border-left:1px solid #d5dfe8; }
+      #fm-print .fm-plan-aside .fm-legend { display:flex; flex-direction:column; gap:2mm; margin:0 0 4mm; }
+      #fm-print .fm-plan-aside .fm-legend span { white-space:normal; margin:0; }
+      #fm-print .fm-plan-aside .fm-note { margin:0 0 3mm; }
+      #fm-print .fm-matrix-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6mm; align-items:start; margin:2mm 0 4mm; }
+      #fm-print .fm-matrix-grid > div { min-width:0; }
       #fm-print .fm-vertical svg { max-height:66mm; }
-      #fm-print .fm-history-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3mm 4mm; }
-      #fm-print .fm-point { break-inside:avoid; border:1px solid #d5dfe8; border-radius:2mm; padding:2mm; min-width:0; }
+      #fm-print .fm-history-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4mm; margin:2mm 0 4mm; }
+      #fm-print .fm-point { break-inside:avoid; border:1px solid #d5dfe8; border-radius:2mm; padding:3mm; min-width:0; }
       #fm-print .fm-chart-title { font-weight:600; font-size:9pt; margin:0 0 1mm; }
       #fm-print .fm-chart { min-width:0; }
       #fm-print table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
@@ -75,12 +83,12 @@
       #fm-print th { background:#edf3f7; font-weight:600; }
       #fm-print td:first-child,#fm-print th:first-child { text-align:left; width:17mm; }
       #fm-print .fm-matrix { margin:0 0 1.8mm; }
-      #fm-print .fm-matrix th,#fm-print .fm-matrix td { padding:.40mm .65mm; font-size:8pt; }
+      #fm-print .fm-matrix th,#fm-print .fm-matrix td { padding:1.55mm .6mm; font-size:9pt; }
       #fm-print .fm-matrix th, #fm-print .fm-matrix td { text-align:center; }
       #fm-print .fm-matrix td:first-child,#fm-print .fm-matrix th:first-child { text-align:left; width:14mm; }
       #fm-print .fm-date { display:block; font-size:6.8pt; font-weight:400; margin-top:.5mm; color:#53677b; }
       #fm-print .fm-weather { font-size:7pt; gap:1mm; margin-top:.5mm; }
-      #fm-print .fm-weather svg { width:3mm!important; height:3mm!important; }
+      #fm-print .fm-weather svg { width:4mm!important; height:4mm!important; }
       #fm-print .fm-na { color:#7a8793; }
       #fm-print .fm-legend { margin:1mm 0; font-size:9pt; }
       #fm-print .fm-legend span { margin-right:3mm; white-space:nowrap; }
@@ -130,12 +138,14 @@
     }
     return clone.outerHTML;
   }
+  // Weather symbols are inline vectors, independent of OS emoji/fonts.
+  const cloudPath = '<path d="M4.2 9.5H12a2.8 2.8 0 0 0 .1-5.6 4.1 4.1 0 0 0-7.9.9 2.35 2.35 0 0 0 0 4.7Z"/>';
   const weatherIcons = {
-    none: ['Без осадков', '<circle cx="8" cy="8" r="6"/><path d="M4 12L12 4"/>'],
-    snow: ['Снег', '<path d="M8 1V15M2 4.5L14 11.5M2 11.5L14 4.5M5.5 2.5L8 5L10.5 2.5M5.5 13.5L8 11L10.5 13.5"/>'],
-    rain: ['Дождь', '<path d="M8 1C6 4 3.5 7 3.5 10a4.5 4.5 0 009 0C12.5 7 10 4 8 1Z"/>'],
-    mixed: ['Смешанные осадки', '<path d="M4 1V9M.5 3L7.5 7M.5 7L7.5 3M11 5C9.5 7.5 8 9 8 11a3 3 0 006 0c0-2-1.5-3.5-3-6Z"/>'],
-    precip: ['Осадки', '<path d="M3 3L1 7M9 3L7 7M15 3L13 7M6 9L4 13M12 9L10 13"/>']
+    none: ['Без осадков', '<g transform="translate(0 2)">'+cloudPath+'</g>'],
+    snow: ['Снег', '<path d="M8 1V15M2 4.5L14 11.5M2 11.5L14 4.5M5.5 2.5L8 5L10.5 2.5M5.5 13.5L8 11L10.5 13.5M2.5 7L5 6.3L4.4 3.8M11.6 12.2L11 9.7L13.5 9M2.5 9L5 9.7L4.4 12.2M11.6 3.8L11 6.3L13.5 7"/>'],
+    rain: ['Дождь', cloudPath+'<path d="M5 11.5L4 14M9 11.5L8 14M13 11.5L12 14"/>'],
+    mixed: ['Смешанные осадки', cloudPath+'<path d="M5.5 11V15M3.5 12L7.5 14M3.5 14L7.5 12M12 11.5L11 14.5"/>'],
+    precip: ['Осадки', cloudPath+'<path d="M5 12H5.01M8 14H8.01M11 12H11.01" stroke-width="2"/>']
   };
   function weatherHeader(c) {
     const w=c.weather;
@@ -148,7 +158,7 @@
   }
   function weatherNote(first,last) {
     const visible=cycles.slice(first,last), used=new Set(visible.map(c=>c.weather?.precipitation).filter(Boolean));
-    const legend=Object.entries(weatherIcons).filter(([key])=>used.has(key)).map(([key,[label,paths]])=>`<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px;white-space:nowrap"><svg viewBox="0 0 16 16" style="width:12px!important;height:12px!important;display:inline-block!important" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>${e(label.toLowerCase())}</span>`).join('');
+    const legend=Object.entries(weatherIcons).filter(([key])=>used.has(key)).map(([key,[label,paths]])=>`<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px;white-space:nowrap"><svg viewBox="0 0 16 16" style="width:15px!important;height:15px!important;display:inline-block!important" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>${e(label.toLowerCase())}</span>`).join('');
     return `<p class="fm-note">Погода в 10–11 ч МСК: средняя температура по двум часовым значениям и осадки за этот час. Источник: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0; модельные данные района объекта). ${visible.some(c=>c.weather && c.weather.source!=='archive')?'* — предварительные данные; могут уточняться. ':''}${visible.some(c=>!c.weather)?'— в заголовке: погода недоступна. ':''}${legend}</p>`;
   }
   function matrix(title,key,history,first,last,signed) {
@@ -215,7 +225,7 @@
     const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
     const sheets=[];
     const sheet=(title,body,kicker='Геодезический мониторинг забора')=>sheets.push(`<section class="fm-sheet"><p class="fm-kicker">${e(kicker)}</p><h2>${title}</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p>${body}</section>`);
-    sheet('1. План забора',`<p><b>${e(comparisonLabel())}</b></p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p>`);
+    sheet('1. План забора',`<p><b>${e(comparisonLabel())}</b></p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><div class="fm-plan-layout"><div class="fm-plan">${cloneSvg('plan')}</div><aside class="fm-plan-aside"><h3>Условные обозначения</h3><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p></aside></div>`);
     for(let first=0;first<ids.length;first+=6){
       const points=ids.slice(first,first+6).map((id,j)=>pointBlock(id,first+j,history,boundsCross,boundsFull,latest)).join('');
       sheet('2. Динамика по контрольным точкам',`<p class="fm-caption">${historyCaption}</p><div class="fm-history-grid">${points}</div>`);
@@ -223,7 +233,7 @@
     if(cycles.length===1) sheet('3. Сводные таблицы динамики',`<p class="fm-caption">${e(matrixCaption)}</p><p class="fm-note">${e(noRepeatCaption)}</p>`);
     for(let first=1;first<cycles.length;first+=8){
       const last=Math.min(first+8,cycles.length);
-      sheet('3. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. ${e(matrixCaption)}</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>${weatherNote(first,last)}${first===1?`<p class="fm-note">${e(x8Note)}</p>`:''}`);
+      sheet('3. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. ${e(matrixCaption)}</p><div class="fm-matrix-grid"><div>${matrix('Поперечное смещение','cross',history,first,last,true)}</div><div>${matrix('Вертикальное смещение','dh',history,first,last,true)}</div></div><p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>${weatherNote(first,last)}${first===1?`<p class="fm-note">${e(x8Note)}</p>`:''}`);
     }
     printRoot.innerHTML=sheets.map((html,i)=>html.replace('</section>',`<div class="fm-footer"><span>Мониторинг · смещения в мм</span><span>${i+1} / ${sheets.length}</span></div></section>`)).join('');
   }
