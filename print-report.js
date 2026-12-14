@@ -1,4 +1,4 @@
-/* Fence Monitor v18: final presentation; structure notes only. Uses the dashboard's existing calc(). */
+/* Fence Monitor v19: compact weather headers and print layout. Uses the existing calc(). */
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -14,6 +14,9 @@
   const style = document.createElement('style');
   style.textContent = `
     #fm-print { display:none; }
+    .fm-weather { display:flex; align-items:center; justify-content:center; gap:3px; margin-top:3px; color:#53677b; font-weight:400; font-size:11px; line-height:1.15; }
+    .fm-weather svg { width:13px!important; height:13px!important; display:inline-block!important; flex:none; }
+    .fm-weather abbr { text-decoration:none; }
     @media screen {
       .fm-obsolete { display:none!important; }
       #fm-plan-comparison { padding:8px 12px; border-left:3px solid #82919f; background:#edf3f7; font-weight:600; }
@@ -31,7 +34,9 @@
       #fm-web-matrices .fm-matrix { border-collapse:separate; border-spacing:0; width:100%; font-variant-numeric:tabular-nums; }
       #fm-web-matrices th, #fm-web-matrices td { white-space:nowrap; min-width:96px; padding:9px 10px; border-bottom:1px solid #e2e8f0; }
       #fm-web-matrices th { background:#edf3f7; text-align:center; }
+      #fm-web-matrices .fm-matrix td { text-align:center; }
       #fm-web-matrices th:first-child, #fm-web-matrices td:first-child { position:sticky; left:0; z-index:1; text-align:left; background:#fff; border-right:1px solid #dbe3eb; min-width:70px; }
+      #fm-web-matrices .fm-matrix td:first-child { text-align:left; }
       #fm-web-matrices th:first-child { background:#edf3f7; }
       #fm-web-matrices .fm-date { display:block; font-size:11px; font-weight:400; margin-top:3px; color:#53677b; }
       #fm-web-matrices .fm-na { color:#7a8793; }
@@ -71,9 +76,11 @@
       #fm-print td:first-child,#fm-print th:first-child { text-align:left; width:17mm; }
       #fm-print .fm-matrix { margin:0 0 1.8mm; }
       #fm-print .fm-matrix th,#fm-print .fm-matrix td { padding:.40mm .65mm; font-size:8pt; }
-      #fm-print .fm-matrix th { text-align:center; }
+      #fm-print .fm-matrix th, #fm-print .fm-matrix td { text-align:center; }
       #fm-print .fm-matrix td:first-child,#fm-print .fm-matrix th:first-child { text-align:left; width:14mm; }
       #fm-print .fm-date { display:block; font-size:6.8pt; font-weight:400; margin-top:.5mm; color:#53677b; }
+      #fm-print .fm-weather { font-size:7pt; gap:1mm; margin-top:.5mm; }
+      #fm-print .fm-weather svg { width:3mm!important; height:3mm!important; }
       #fm-print .fm-na { color:#7a8793; }
       #fm-print .fm-legend { margin:1mm 0; font-size:9pt; }
       #fm-print .fm-legend span { margin-right:3mm; white-space:nowrap; }
@@ -123,16 +130,35 @@
     }
     return clone.outerHTML;
   }
+  const weatherIcons = {
+    none: ['Без осадков', '<circle cx="8" cy="8" r="6"/><path d="M4 12L12 4"/>'],
+    snow: ['Снег', '<path d="M8 1V15M2 4.5L14 11.5M2 11.5L14 4.5M5.5 2.5L8 5L10.5 2.5M5.5 13.5L8 11L10.5 13.5"/>'],
+    rain: ['Дождь', '<path d="M8 1C6 4 3.5 7 3.5 10a4.5 4.5 0 009 0C12.5 7 10 4 8 1Z"/>'],
+    mixed: ['Смешанные осадки', '<path d="M4 1V9M.5 3L7.5 7M.5 7L7.5 3M11 5C9.5 7.5 8 9 8 11a3 3 0 006 0c0-2-1.5-3.5-3-6Z"/>'],
+    precip: ['Осадки', '<path d="M3 3L1 7M9 3L7 7M15 3L13 7M6 9L4 13M12 9L10 13"/>']
+  };
+  function weatherHeader(c) {
+    const w=c.weather;
+    if(!w || !numeric(w.temperature) || !weatherIcons[w.precipitation]) return '<span class="fm-weather" title="Погодные данные недоступны">—</span>';
+    const [label,paths]=weatherIcons[w.precipitation];
+    const preliminary=w.source!=='archive';
+    const tip=`${label}. Температура воздуха, среднее за 10:00 и 11:00 МСК. ${preliminary?'Предварительные модельные данные':'Архив ERA5'}.`;
+    const temp=Math.abs(w.temperature)<.05?'0':(w.temperature<0?'−':'+')+Math.abs(w.temperature).toFixed(1).replace('.',',').replace(/,0$/,'');
+    return `<span class="fm-weather" title="${e(tip)}"><span>${temp}°${preliminary?'*':''}</span><svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${e(label)}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${paths}</svg></span>`;
+  }
+  function weatherNote(first,last) {
+    const visible=cycles.slice(first,last), used=new Set(visible.map(c=>c.weather?.precipitation).filter(Boolean));
+    const legend=Object.entries(weatherIcons).filter(([key])=>used.has(key)).map(([key,[label,paths]])=>`<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px;white-space:nowrap"><svg viewBox="0 0 16 16" style="width:12px!important;height:12px!important;display:inline-block!important" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>${e(label.toLowerCase())}</span>`).join('');
+    return `<p class="fm-note">Погода в 10–11 ч МСК: средняя температура по двум часовым значениям и осадки за этот час. Источник: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0; модельные данные района объекта). ${visible.some(c=>c.weather && c.weather.source!=='archive')?'* — предварительные данные; могут уточняться. ':''}${visible.some(c=>!c.weather)?'— в заголовке: погода недоступна. ':''}${legend}</p>`;
+  }
   function matrix(title,key,history,first,last,signed) {
     const inds=ids.map((_,i)=>i);
-    const head=cycles.slice(first,last).map(c=>`<th>Ц${e(c.number)}<span class="fm-date">${e(c.date==='Дата не указана'?'без даты':dateLabel(c.date))}</span></th>`).join('');
+    const head=cycles.slice(first,last).map(c=>`<th>Ц${e(c.number)}<span class="fm-date">${e(c.date==='Дата не указана'?'без даты':dateLabel(c.date))}</span>${weatherHeader(c)}</th>`).join('');
     const rows=inds.map(i=>`<tr><td>${e(ids[i])}</td>${history.slice(first,last).map(d=>{const v=d[i][key];return `<td${numeric(v)?'':' class="fm-na"'}>${f(v,signed)}</td>`;}).join('')}</tr>`).join('');
     return `<h3>${title}, мм</h3><table class="fm-matrix"><thead><tr><th>Точка</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
   }
   const matrixCaption = 'Все смещения рассчитаны относительно нулевого цикла (Ц0). Столбец Ц0 не приводится, поскольку он является базой отсчёта; — означает, что показатель не определяется.';
   const noRepeatCaption = 'Повторные циклы пока не опубликованы.';
-  const methodNote = 'Методика: Sokkia CX-105; часть измерений без отражателя. X1–X8: обратная засечка по 4 маркам, решение около 1–2 мм; S3, S2, M4, S1: другой комплект из 4 марок, около 3–4 мм. Эти показатели не являются оценкой точности смещений.';
-  const structureNote = 'Объекты наблюдений: X1–X7 — железобетонное ограждение ПО-2; S3, S2 — подпорная стенка из ФБС; M4 — ограждение выше подпорной стенки; S1 — отдельная конструкция; X8 — дополнительная точка. Поперечные смещения приведены относительно условной линии Ц0, а не обязательно оси каждого сооружения.';
   const x8Note = 'X8: в циклах 1 и 2 использованы подставленные исходные координаты, а не фактические измерения.';
   function pointBlock(id,i,history,boundsCross,boundsFull,latest) {
     const key=axes[i]?'cross':'s';
@@ -150,10 +176,10 @@
     const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
     const historySection=document.createElement('section');
     historySection.id='fm-web-history';
-    historySection.innerHTML=`<h2>2. Динамика по контрольным точкам</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p><p class="fm-caption">${historyCaption}</p><p class="fm-note">${e(x8Note)}</p><div class="fm-history-grid">${ids.map((id,i)=>pointBlock(id,i,history,boundsCross,boundsFull,latest)).join('')}</div>`;
+    historySection.innerHTML=`<h2>2. Динамика по контрольным точкам</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p><p class="fm-caption">${historyCaption}</p><div class="fm-history-grid">${ids.map((id,i)=>pointBlock(id,i,history,boundsCross,boundsFull,latest)).join('')}</div>`;
     const matrixSection=document.createElement('section');
     matrixSection.id='fm-web-matrices';
-    matrixSection.innerHTML=`<h2>3. Сводные таблицы динамики</h2><p class="fm-caption">${e(period)}. ${e(baselineLabel())} ${e(matrixCaption)} При необходимости прокрутите таблицу вправо.</p>${cycles.length===1?`<p class="fm-note">${e(noRepeatCaption)}</p>`:['cross','dh'].map((key,i)=>matrix(i?'Вертикальное смещение':'Поперечное смещение',key,history,1,cycles.length,true).replace('<table','<div class="fm-scroll" tabindex="0" role="region" aria-label="'+(i?'Вертикальные':'Поперечные')+' смещения по всем циклам"><table').replace('</table>','</table></div>')).join('')}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`;
+    matrixSection.innerHTML=`<h2>3. Сводные таблицы динамики</h2><p class="fm-caption">${e(period)}. ${e(baselineLabel())} ${e(matrixCaption)} При необходимости прокрутите таблицу вправо.</p>${cycles.length===1?`<p class="fm-note">${e(noRepeatCaption)}</p>`:['cross','dh'].map((key,i)=>matrix(i?'Вертикальное смещение':'Поперечное смещение',key,history,1,cycles.length,true).replace('<table','<div class="fm-scroll" tabindex="0" role="region" aria-label="'+(i?'Вертикальные':'Поперечные')+' смещения по всем циклам"><table').replace('</table>','</table></div>')).join('')}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>${cycles.length>1?weatherNote(1,cycles.length):''}${cycles.length>1?`<p class="fm-note">${e(x8Note)}</p>`:''}`;
     // Keep the original SVGs, selects and table nodes alive for render(), but hide the redundant sections.
     for (const id of ['trend','vertical','rows']) {
       const section=el(id)?.closest('section');
@@ -166,14 +192,6 @@
       comparison.textContent=comparisonLabel();
       const heading=planSection.querySelector('h2');
       if(heading) heading.after(comparison); else planSection.prepend(comparison);
-      const note=document.createElement('p');
-      note.className='muted';
-      note.textContent=methodNote;
-      planSection.append(note);
-      const structure=document.createElement('p');
-      structure.className='muted';
-      structure.textContent=structureNote;
-      planSection.append(structure);
     }
     // Remove visible coordinate-reference labels, without changing projection constants or math.
     const osmOption=el('basemap')?.querySelector('option[value="osm"]');
@@ -197,7 +215,7 @@
     const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
     const sheets=[];
     const sheet=(title,body,kicker='Геодезический мониторинг забора')=>sheets.push(`<section class="fm-sheet"><p class="fm-kicker">${e(kicker)}</p><h2>${title}</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p>${body}</section>`);
-    sheet('1. План забора',`<p><b>${e(comparisonLabel())}</b></p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p><p class="fm-note">Измеренное отклонение само по себе не доказывает деформацию; значимость и допуски оцениваются по программе наблюдений.</p><p class="fm-note">${e(methodNote)}</p><p class="fm-note">${e(structureNote)}</p><p class="fm-note">${e(x8Note)}</p>`);
+    sheet('1. План забора',`<p><b>${e(comparisonLabel())}</b></p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p>`);
     for(let first=0;first<ids.length;first+=6){
       const points=ids.slice(first,first+6).map((id,j)=>pointBlock(id,first+j,history,boundsCross,boundsFull,latest)).join('');
       sheet('2. Динамика по контрольным точкам',`<p class="fm-caption">${historyCaption}</p><div class="fm-history-grid">${points}</div>`);
@@ -205,7 +223,7 @@
     if(cycles.length===1) sheet('3. Сводные таблицы динамики',`<p class="fm-caption">${e(matrixCaption)}</p><p class="fm-note">${e(noRepeatCaption)}</p>`);
     for(let first=1;first<cycles.length;first+=8){
       const last=Math.min(first+8,cycles.length);
-      sheet('3. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. ${e(matrixCaption)}</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`);
+      sheet('3. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. ${e(matrixCaption)}</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>${weatherNote(first,last)}${first===1?`<p class="fm-note">${e(x8Note)}</p>`:''}`);
     }
     printRoot.innerHTML=sheets.map((html,i)=>html.replace('</section>',`<div class="fm-footer"><span>Мониторинг · смещения в мм</span><span>${i+1} / ${sheets.length}</span></div></section>`)).join('');
   }
