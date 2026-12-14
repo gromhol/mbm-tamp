@@ -1,4 +1,4 @@
-/* Fence Monitor v20: landscape print layout and weather icons. Uses the existing calc(). */
+/* Fence Monitor v22: exact point callouts, landscape print layout and weather icons. Uses the existing calc(). */
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -126,6 +126,118 @@
     s+=tx((L+R)/2,137,'Цикл наблюдений','middle','#53677b',9);
     return s+'</svg>';
   }
+  // The original plan emits circle/title and a leader, rectangle, text triplet
+  // for each named point. Bind by the exact point ID, never by proximity.
+  function improvePlanLabels() {
+    const svg=el('plan'); if(!svg) return;
+    if(svg.querySelector('[data-fm-callouts]')) return;
+    const ns='http://www.w3.org/2000/svg';
+    const node=(tag,attrs)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
+    const direct=[...svg.children], known=new Set(ids), anchors=new Map();
+    for(const n of direct) if(n.localName==='circle'){
+      const id=(n.querySelector('title')?.textContent||'').split(' · ')[0];
+      if(known.has(id)) anchors.set(id,{x:+n.getAttribute('cx'),y:+n.getAttribute('cy')});
+    }
+    const labels=[];
+    for(const n of direct) if(n.localName==='text'){
+      const id=(n.textContent||'').split(' · ')[0];
+      if(!anchors.has(id)) continue;
+      const rect=n.previousElementSibling, leader=rect?.previousElementSibling;
+      if(rect?.localName!=='rect'||leader?.localName!=='line') continue;
+      const p=anchors.get(id);
+      if(Math.hypot(+leader.getAttribute('x1')-p.x,+leader.getAttribute('y1')-p.y)>.01) continue;
+      const width=+rect.getAttribute('width'),height=+rect.getAttribute('height');
+      if(!(width>0&&height>0))continue;
+      labels.push({id,p,rect,leader,text:n,w:width,h:height});
+    }
+    if(!labels.length)return;
+    // Avoid every original displacement arrow, including the arrowhead.
+    const segments=[];
+    for(const g of direct) if(g.localName==='g'){
+      const title=g.querySelector('title')?.textContent||'',id=title.split(':')[0];
+      if(!anchors.has(id))continue;
+      const poly=g.querySelector('polygon'), shaft=g.querySelector('line');
+      if(!poly||!shaft)continue;
+      const coords=(poly.getAttribute('points')||'').trim().split(/[,\s]+/).map(Number);
+      if(coords.length<6||!coords.every(Number.isFinite))continue;
+      segments.push({id,a:anchors.get(id),b:{x:coords[0],y:coords[1]},kind:'arrow'});
+      const [x,y,u,v,r,s]=coords;
+      segments.push({id,a:{x:u,y:v},b:{x:r,y:s},kind:'arrow'});
+    }
+    const onMain=ids.filter(id=>id!=='X8');
+    for(let i=1;i<onMain.length;i++) if(anchors.has(onMain[i-1])&&anchors.has(onMain[i]))segments.push({id:'',a:anchors.get(onMain[i-1]),b:anchors.get(onMain[i]),kind:'fence'});
+    const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    const overlap=(a,b,pad=4)=>a.x<b.x+b.w+pad&&a.x+a.w+pad>b.x&&a.y<b.y+b.h+pad&&a.y+a.h+pad>b.y;
+    const contains=(r,p,pad=0)=>p.x>=r.x-pad&&p.x<=r.x+r.w+pad&&p.y>=r.y-pad&&p.y<=r.y+r.h+pad;
+    function intersects(a,b,c,d){
+      const cross=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+      if(Math.max(a.x,b.x)<Math.min(c.x,d.x)||Math.max(c.x,d.x)<Math.min(a.x,b.x)||Math.max(a.y,b.y)<Math.min(c.y,d.y)||Math.max(c.y,d.y)<Math.min(a.y,b.y))return false;
+      return cross(a,b,c)*cross(a,b,d)<=0&&cross(c,d,a)*cross(c,d,b)<=0;
+    }
+    function segmentBox(a,b,r,pad=0){
+      const q={x:r.x-pad,y:r.y-pad,w:r.w+2*pad,h:r.h+2*pad};
+      if(contains(q,a)||contains(q,b))return true;
+      const c=[{x:q.x,y:q.y},{x:q.x+q.w,y:q.y},{x:q.x+q.w,y:q.y+q.h},{x:q.x,y:q.y+q.h}];
+      return c.some((p,i)=>intersects(a,b,p,c[(i+1)%4]));
+    }
+    const edge=(q,p)=>({x:Math.max(q.x,Math.min(q.x+q.w,p.x)),y:Math.max(q.y,Math.min(q.y+q.h,p.y))});
+    const used=[], placed=[];
+    // Leave room for the original map attribution in the lower right.
+    if(el('basemap')?.value==='osm') used.push({x:616,y:508,w:197,h:25});
+    // Dense clusters get first choice. Stable tie-break preserves point identity.
+    labels.sort((a,b)=>{
+      const density=l=>[...anchors.values()].filter(p=>dist(p,l.p)<85).length;
+      return density(b)-density(a)||ids.indexOf(a.id)-ids.indexOf(b.id);
+    });
+    for(const l of labels){
+      let best=null,scoreBest=Infinity;
+      for(const r of [14,22,32,44,58,76,98,125,155,190,230,280]){
+        for(let k=0;k<16;k++){
+          const ang=k*Math.PI/8,dx=Math.cos(ang),dy=Math.sin(ang);
+          const q={x:l.p.x+dx*(r+l.w/2)-l.w/2,y:l.p.y+dy*(r+l.h/2)-l.h/2,w:l.w,h:l.h};
+          if(q.x<91||q.y<65||q.x+q.w>809||q.y+q.h>528)continue;
+          const end=edge(q,l.p),length=dist(l.p,end);
+          if(length<11)continue;
+          const start={x:l.p.x+(end.x-l.p.x)*5/length,y:l.p.y+(end.y-l.p.y)*5/length};
+          let score=length;
+          for(const [id,p] of anchors){if(contains(q,p,8))score+=100000;if(id!==l.id&&segmentBox(start,end,{x:p.x-4,y:p.y-4,w:8,h:8},2))score+=3500;}
+          for(const b of used){if(overlap(q,b))score+=100000;if(segmentBox(start,end,b,2))score+=3500;}
+          for(const seg of segments){
+            if(segmentBox(seg.a,seg.b,q,4))score+=seg.kind==='arrow'?100000:4000;
+            if(intersects(start,end,seg.a,seg.b))score+=seg.kind==='arrow'?5000:250;
+          }
+          for(const other of placed){if(segmentBox(other.start,other.end,q,3))score+=3500;if(intersects(start,end,other.start,other.end))score+=3500;}
+          if(score<scoreBest){scoreBest=score;best={q,start,end};}
+        }
+      }
+      // An unlikely exceptionally dense view may use the original placement.
+      if(!best){const q={x:+l.rect.getAttribute('x'),y:+l.rect.getAttribute('y'),w:l.w,h:l.h};best={q,start:l.p,end:edge(q,l.p)};}
+      used.push(best.q);placed.push({...l,...best});
+    }
+    const group=node('g',{'data-fm-callouts':'v22','aria-label':'Подписи контрольных точек с выносками'});
+    const leaders=node('g',{}), boxes=node('g',{});group.append(leaders,boxes);
+    for(const l of placed){
+      l.leader.remove();l.rect.remove();l.text.remove();
+      // Solid dark leader with a white halo, without an arrowhead. The base is
+      // the actual zero-cycle point. Keep movement arrows visually distinct.
+      const coords={x1:l.start.x,y1:l.start.y,x2:l.end.x,y2:l.end.y,'stroke-linecap':'round','data-point':l.id};
+      leaders.append(node('line',{...coords,stroke:'#fff','stroke-width':4.2}),node('line',{...coords,stroke:'#475569','stroke-width':1.65}));
+      l.rect.setAttribute('x',l.q.x);l.rect.setAttribute('y',l.q.y);l.rect.setAttribute('fill-opacity','1');l.rect.setAttribute('stroke','#cbd5e1');l.rect.setAttribute('stroke-width','.65');
+      l.text.setAttribute('x',l.q.x+6);l.text.setAttribute('y',l.q.y+13.5);
+      const g=node('g',{'data-point':l.id});g.append(l.rect,l.text);boxes.append(g);
+    }
+    svg.append(group);
+  }
+  // The main script calls plan() synchronously from render(). Upgrade the labels
+  // immediately at the end of that render; no observers or recurring callbacks.
+  try {
+    if(typeof plan==='function'){
+      const originalPlan=plan;
+      plan=function(...args){const result=originalPlan.apply(this,args);try{improvePlanLabels();}catch(err){console.error('Fence callouts:',err);}return result;};
+    }
+    improvePlanLabels();
+  }catch(err){console.error('Fence callouts:',err);}
+
   function cloneSvg(id) {
     const original=el(id); if(!original) return '';
     const clone=original.cloneNode(true);
@@ -137,81 +249,6 @@
       if(val!==attr.value)n.setAttribute(attr.name,val);
     }
     return clone.outerHTML;
-  }
-  function pointLabelName(text) {
-    const m=(text||'').trim().match(/^([A-ZА-Я]\d+)/u);
-    return m?m[1]:'';
-  }
-  function pointLabelNodes(svg) {
-    return [...svg.querySelectorAll('text')].filter(t => /мм/u.test(t.textContent||'') && pointLabelName(t.textContent));
-  }
-  function nearestBoxPoint(b,x,y){
-    const nx=Math.max(b.x,Math.min(b.x+b.width,x));
-    const ny=Math.max(b.y,Math.min(b.y+b.height,y));
-    return {x:nx,y:ny};
-  }
-  function pointCircles(svg){
-    return [...svg.querySelectorAll('circle')].map(c=>{
-      const cx=Number(c.getAttribute('cx')), cy=Number(c.getAttribute('cy')), r=Number(c.getAttribute('r')||0);
-      return Number.isFinite(cx)&&Number.isFinite(cy)&&r>=2 ? {el:c,cx,cy,r} : null;
-    }).filter(Boolean);
-  }
-  function findAnchorForLabel(textEl, circles) {
-    const labelBox=textEl.getBBox();
-    const center={x:labelBox.x+labelBox.width/2,y:labelBox.y+labelBox.height/2};
-    const name=pointLabelName(textEl.textContent);
-    let candidates=circles;
-    try {
-      const exact=circles.filter(c => {
-        const title=(c.el.querySelector('title')?.textContent||'') + ' ' + (c.el.getAttribute('aria-label')||'') + ' ' + (c.el.id||'');
-        return title.includes(name);
-      });
-      if(exact.length) candidates=exact;
-    } catch(_) {}
-    let best=null, bestD=Infinity;
-    for(const c of candidates){
-      const dx=c.cx-center.x, dy=c.cy-center.y, d=dx*dx+dy*dy;
-      if(d<bestD){best=c;bestD=d;}
-    }
-    return best;
-  }
-  function labelColor(node){
-    return node.getAttribute('fill') || getComputedStyle(node).fill || '#53677b';
-  }
-  function ensureCallouts(svg){
-    if(!svg || typeof svg.getBBox!=='function') return;
-    svg.querySelectorAll('.fm-callout-line,.fm-callout-end').forEach(n=>n.remove());
-    const circles=pointCircles(svg);
-    if(!circles.length) return;
-    const parent=svg.querySelector('g') || svg;
-    for(const textEl of pointLabelNodes(svg)){
-      const anchor=findAnchorForLabel(textEl,circles);
-      if(!anchor) continue;
-      const host=(textEl.closest('g') && textEl.closest('g').ownerSVGElement===svg) ? textEl.closest('g') : textEl;
-      let box;
-      try { box=host.getBBox(); } catch(_) { try { box=textEl.getBBox(); } catch(__) { continue; } }
-      const edge=nearestBoxPoint(box,anchor.cx,anchor.cy);
-      const dist=Math.hypot(anchor.cx-edge.x, anchor.cy-edge.y);
-      if(!(dist>4)) continue;
-      const line=document.createElementNS('http://www.w3.org/2000/svg','line');
-      line.setAttribute('class','fm-callout-line');
-      line.setAttribute('x1',String(anchor.cx));
-      line.setAttribute('y1',String(anchor.cy));
-      line.setAttribute('x2',String(edge.x));
-      line.setAttribute('y2',String(edge.y));
-      line.setAttribute('stroke',labelColor(textEl));
-      line.setAttribute('stroke-width','1.6');
-      line.setAttribute('stroke-linecap','round');
-      line.setAttribute('opacity','0.9');
-      const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
-      dot.setAttribute('class','fm-callout-end');
-      dot.setAttribute('cx',String(anchor.cx));
-      dot.setAttribute('cy',String(anchor.cy));
-      dot.setAttribute('r','1.8');
-      dot.setAttribute('fill',labelColor(textEl));
-      parent.insertBefore(line, host);
-      parent.insertBefore(dot, host);
-    }
   }
   // Weather symbols are inline vectors, independent of OS emoji/fonts.
   const cloudPath = '<path d="M4.2 9.5H12a2.8 2.8 0 0 0 .1-5.6 4.1 4.1 0 0 0-7.9.9 2.35 2.35 0 0 0 0 4.7Z"/>';
@@ -323,34 +360,14 @@
       node.nodeValue=node.nodeValue.replace(/\s*\([^)]*(?:МГГТ|MGGT|ЕФТ|EFT)[^)]*\)/giu,'').replace(/(?:МГГТ|MGGT)\s*[/·–—-]\s*(?:ЕФТ|EFT)|(?:ЕФТ|EFT)\s*[/·–—-]\s*(?:МГГТ|MGGT)/giu,'').replace(/МГГТ|MGGT|ЕФТ|EFT/giu,'');
     }
   }
-  let fmMutatingPlan=false, fmRefreshScheduled=false;
   function refresh() {
-    try {
-      const comparison=el('fm-plan-comparison');
-      if(comparison) comparison.textContent=comparisonLabel();
-      const planSvg=el('plan');
-      if(planSvg){ fmMutatingPlan=true; ensureCallouts(planSvg); fmMutatingPlan=false; }
-      prepare();
-      removeCrsLabels();
-      const printPlan=printRoot.querySelector('.fm-plan svg');
-      if(printPlan){ ensureCallouts(printPlan); }
-      style.disabled=false;
-    }
+    try { const comparison=el('fm-plan-comparison'); if(comparison) comparison.textContent=comparisonLabel(); prepare(); removeCrsLabels(); style.disabled=false; }
     catch (err) { style.disabled=true; printRoot.innerHTML=''; printRoot.style.display='none'; console.error('Fence print report:',err); }
   }
-  function scheduleRefresh() {
-    if(fmRefreshScheduled) return;
-    fmRefreshScheduled=true;
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{ fmRefreshScheduled=false; refresh(); }));
-  }
   for(const id of ['cycle','scale','mode','area','basemap','mapOpacity']){
-    const n=el(id); if(n)n.addEventListener(id==='mapOpacity'?'input':'change',scheduleRefresh);
+    const n=el(id); if(n)n.addEventListener(id==='mapOpacity'?'input':'change',refresh);
   }
   window.addEventListener('beforeprint',refresh);
   try { installWebHistory(); } catch(err) { console.error('Fence web history:',err); }
-  const planHost=el('plan')?.parentNode;
-  if(planHost){
-    new MutationObserver(() => { if(!fmMutatingPlan) scheduleRefresh(); }).observe(planHost,{childList:true,subtree:true});
-  }
   refresh();
 })();
