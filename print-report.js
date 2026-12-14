@@ -1,4 +1,4 @@
-/* Fence Monitor v11: print-only history. Uses the dashboard's existing calc(). */
+/* Fence Monitor v12: shared web and print history. Uses the dashboard's existing calc(). */
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -10,6 +10,30 @@
   const style = document.createElement('style');
   style.textContent = `
     #fm-print { display:none; }
+    @media screen {
+      #fm-web-history, #fm-web-matrices { min-width:0; }
+      #fm-web-history *, #fm-web-matrices * { box-sizing:border-box; }
+      #fm-web-history .fm-point { border-top:1px solid #d5dfe8; padding:16px 0 12px; }
+      #fm-web-history h3, #fm-web-matrices h3 { margin:0 0 10px; font-size:16px; }
+      #fm-web-history .fm-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+      #fm-web-history .fm-chart { border:1px solid #dbe3eb; border-radius:8px; padding:12px; min-width:0; }
+      #fm-web-history .fm-chart-title { margin:0 0 4px; font-weight:600; }
+      #fm-web-history svg { display:block; width:100%; height:auto; }
+      #fm-web-history .fm-note, #fm-web-history .fm-caption, #fm-web-matrices .fm-note, #fm-web-matrices .fm-caption { color:#53677b; font-size:13px; }
+      #fm-web-matrices .fm-scroll { overflow-x:auto; margin:0 0 22px; border:1px solid #dbe3eb; border-radius:8px; }
+      #fm-web-matrices .fm-matrix { border-collapse:separate; border-spacing:0; width:100%; font-variant-numeric:tabular-nums; }
+      #fm-web-matrices th, #fm-web-matrices td { white-space:nowrap; min-width:96px; padding:9px 10px; border-bottom:1px solid #e2e8f0; }
+      #fm-web-matrices th { background:#edf3f7; text-align:center; }
+      #fm-web-matrices th:first-child, #fm-web-matrices td:first-child { position:sticky; left:0; z-index:1; text-align:left; background:#fff; border-right:1px solid #dbe3eb; min-width:70px; }
+      #fm-web-matrices th:first-child { background:#edf3f7; }
+      #fm-web-matrices .fm-date { display:block; font-size:11px; font-weight:400; margin-top:3px; color:#53677b; }
+      #fm-web-matrices .fm-na { color:#7a8793; }
+      @media (max-width:640px) {
+        main { padding:12px; }
+        #fm-web-history .fm-pair { grid-template-columns:minmax(0,1fr); }
+        #fm-web-history .fm-chart { padding:8px; }
+      }
+    }
     @media print {
       @page { size:A4 portrait; margin:12mm 12mm 13mm; }
       html,body { background:#fff!important; color:#17283b!important; margin:0!important; padding:0!important; }
@@ -98,6 +122,53 @@
     const rows=inds.map(i=>`<tr><td>${e(ids[i])}</td>${history.slice(first,last).map(d=>{const v=d[i][key];return `<td${numeric(v)?'':' class="fm-na"'}>${f(v,signed)}</td>`;}).join('')}</tr>`).join('');
     return `<h3>${title}, мм</h3><table class="fm-matrix"><thead><tr><th>Точка</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
   }
+  function pointBlock(id,i,history,boundsCross,boundsVert,boundsFull,latest) {
+        const key=axes[i]?'cross':'s';
+        const left=history.map(d=>d[i][key]), right=history.map(d=>d[i].dh);
+        const label=key==='cross'?'Поперечное смещение, мм':'Полное горизонтальное, мм';
+        const rangeLeft=key==='cross'?boundsCross:boundsFull;
+        return `<div class="fm-point"><h3>Точка ${e(id)}${key==='s'?' · дополнительная / без локальной нормали':''}</h3><div class="fm-pair"><div class="fm-chart"><p class="fm-chart-title">${label}</p>${chart(left,rangeLeft,'#1769ad')}</div><div class="fm-chart"><p class="fm-chart-title">Вертикальное смещение, мм</p>${chart(right,boundsVert,'#b45b34')}</div></div><p class="fm-note">Последний цикл №${e(latest.number)}: ${key==='cross'?'поперечное':'горизонтальное'} ${f(left.at(-1),key==='cross')} мм · вертикальное ${f(right.at(-1),true)} мм.</p></div>`;
+  }
+  const historyCaption='Все опубликованные циклы относительно нулевого. Одинаковый масштаб для графиков одного показателя; для полного горизонтального смещения X8 — отдельная шкала. Ось времени показывает порядок циклов, а не равные интервалы времени. Даты — в сводных таблицах.';
+  function installWebHistory() {
+    const main=document.querySelector('main');
+    const history=cycles.map(c=>calc(c.p)), latest=cycles.at(-1);
+    const boundsCross=range(history,'cross'), boundsVert=range(history,'dh');
+    const boundsFull=range(history,'s',true,ids.map((_,i)=>i).filter(i=>!axes[i]));
+    const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
+    const historySection=document.createElement('section');
+    historySection.id='fm-web-history';
+    historySection.innerHTML=`<h2>3. Динамика по контрольным точкам</h2><p class="fm-note">${e(period)}</p><p class="fm-caption">${historyCaption}</p>${ids.map((id,i)=>pointBlock(id,i,history,boundsCross,boundsVert,boundsFull,latest)).join('')}`;
+    const matrixSection=document.createElement('section');
+    matrixSection.id='fm-web-matrices';
+    matrixSection.innerHTML=`<h2>4. Сводные таблицы динамики</h2><p class="fm-caption">${e(period)}. Все значения относительно нулевого цикла; — означает, что показатель не определяется. При необходимости прокрутите таблицу вправо.</p>${['cross','dh'].map((key,i)=>matrix(i?'Вертикальное смещение':'Поперечное смещение',key,history,0,cycles.length,true).replace('<table','<div class="fm-scroll" tabindex="0" role="region" aria-label="'+(i?'Вертикальные':'Поперечные')+' смещения по всем циклам"><table').replace('</table>','</table></div>')).join('')}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`;
+    // Keep original dashboard nodes alive: render() still updates them on each cycle change.
+    const oldTrend=el('trend')?.closest('section');
+    const verticalSection=el('vertical')?.closest('section');
+    const oldTable=el('rows')?.closest('section');
+    if(oldTrend) oldTrend.hidden=true;
+    if(verticalSection && oldTable && verticalSection!==oldTable){
+      const heading=verticalSection.querySelector('h2');
+      if(heading) heading.textContent='2. Ведомость выбранного цикла и вертикальные смещения';
+      const sub=document.createElement('h3');sub.textContent='Ведомость смещений, мм';
+      verticalSection.append(sub);
+      for(const child of [...oldTable.children]) if(child.tagName!=='H2') verticalSection.append(child);
+      oldTable.remove();
+    }
+    // Remove visible coordinate-reference labels, without changing projection constants or math.
+    const osmOption=el('basemap')?.querySelector('option[value="osm"]');
+    if(osmOption) osmOption.textContent='OpenStreetMap';
+    const notice=el('mapNotice');
+    if(notice){
+      const link=notice.querySelector('a');
+      notice.textContent='Подложка используется только для ориентирования; точность привязки не подтверждена контрольными измерениями. Расчёты смещений выполняются в исходной системе координат. ';
+      if(link) notice.append(link);
+    }
+    const intro=main.querySelector('h1 + p');
+    if(intro && intro.textContent.includes('Онлайн-версия')) intro.textContent='Онлайн-версия · динамика по всем циклам · север сверху';
+    main.insertBefore(historySection,printRoot);
+    main.insertBefore(matrixSection,printRoot);
+  }
   function prepare() {
     const selected=Math.max(0,Math.min(cycles.length-1,Number(el('cycle').value)||0));
     const c=cycles[selected], latest=cycles[cycles.length-1];
@@ -114,18 +185,12 @@
     const snapshotRows=ids.map((id,i)=>`<tr><td>${e(id)}</td>${[['dx',true],['dy',true],['s',false],['cross',true],['dh',true]].map(([k,sign])=>`<td>${f(d[i][k],sign)}</td>`).join('')}</tr>`).join('');
     sheet('2. Ведомость выбранного цикла',`<p><b>${e(planTitle)}</b> · относительно нулевого цикла</p><h3>Вертикальные смещения, мм</h3><div class="fm-vertical">${cloneSvg('vertical')}</div><p class="fm-note">Плюс — подъём, минус — осадка.</p><table><thead><tr><th>Точка</th><th>ΔE, мм</th><th>ΔN, мм</th><th>Гориз., мм</th><th>Попер., мм</th><th>ΔH, мм</th></tr></thead><tbody>${snapshotRows}</tbody></table><p class="fm-note">Абсолютные высотные отметки не выводятся. Измеренное отклонение само по себе не доказывает деформацию; значимость и допуски оцениваются по программе наблюдений.</p>`);
     for(let first=0;first<ids.length;first+=3){
-      const points=ids.slice(first,first+3).map((id,j)=>{
-        const i=first+j, key=axes[i]?'cross':'s';
-        const left=history.map(d=>d[i][key]), right=history.map(d=>d[i].dh);
-        const label=key==='cross'?'Поперечное смещение, мм':'Полное горизонтальное, мм';
-        const rangeLeft=key==='cross'?boundsCross:boundsFull;
-        return `<div class="fm-point"><h3>Точка ${e(id)}${key==='s'?' · дополнительная / без локальной нормали':''}</h3><div class="fm-pair"><div class="fm-chart"><p class="fm-chart-title">${label}</p>${chart(left,rangeLeft,'#1769ad')}</div><div class="fm-chart"><p class="fm-chart-title">Вертикальное смещение, мм</p>${chart(right,boundsVert,'#b45b34')}</div></div><p class="fm-note">Последний цикл №${e(latest.number)}: ${key==='cross'?'поперечное':'горизонтальное'} ${f(left.at(-1),key==='cross')} мм · вертикальное ${f(right.at(-1),true)} мм.</p></div>`;
-      }).join('');
-      sheet('3. Динамика по контрольным точкам',`<p class="fm-caption">Все опубликованные циклы относительно нулевого. Одинаковый масштаб для графиков одного показателя; для полного горизонтального смещения X8 — отдельная шкала. Ось времени показывает порядок циклов, а не равные интервалы времени. Даты — в сводных таблицах.</p>${points}`);
+      const points=ids.slice(first,first+3).map((id,j)=>pointBlock(id,first+j,history,boundsCross,boundsVert,boundsFull,latest)).join('');
+      sheet('3. Динамика по контрольным точкам',`<p class="fm-caption">${historyCaption}</p>${points}`);
     }
     for(let first=0;first<cycles.length;first+=8){
       const last=Math.min(first+8,cycles.length);
-      sheet('4. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. Все значения относительно нулевого цикла; — означает, что показатель не определяется.</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}${matrix('Полное горизонтальное смещение','s',history,first,last,false)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка. Полное горизонтальное — модуль вектора, без знака.</p>`);
+      sheet('4. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. Все значения относительно нулевого цикла; — означает, что показатель не определяется.</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`);
     }
     printRoot.innerHTML=sheets.map((html,i)=>html.replace('</section>',`<div class="fm-footer"><span>Мониторинг · смещения в мм</span><span>${i+1} / ${sheets.length}</span></div></section>`)).join('');
   }
@@ -148,5 +213,6 @@
     const n=el(id); if(n)n.addEventListener(id==='mapOpacity'?'input':'change',refresh);
   }
   window.addEventListener('beforeprint',refresh);
+  try { installWebHistory(); } catch(err) { console.error('Fence web history:',err); }
   refresh();
 })();
