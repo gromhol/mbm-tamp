@@ -138,6 +138,81 @@
     }
     return clone.outerHTML;
   }
+  function pointLabelName(text) {
+    const m=(text||'').trim().match(/^([A-ZА-Я]\d+)/u);
+    return m?m[1]:'';
+  }
+  function pointLabelNodes(svg) {
+    return [...svg.querySelectorAll('text')].filter(t => /мм/u.test(t.textContent||'') && pointLabelName(t.textContent));
+  }
+  function nearestBoxPoint(b,x,y){
+    const nx=Math.max(b.x,Math.min(b.x+b.width,x));
+    const ny=Math.max(b.y,Math.min(b.y+b.height,y));
+    return {x:nx,y:ny};
+  }
+  function pointCircles(svg){
+    return [...svg.querySelectorAll('circle')].map(c=>{
+      const cx=Number(c.getAttribute('cx')), cy=Number(c.getAttribute('cy')), r=Number(c.getAttribute('r')||0);
+      return Number.isFinite(cx)&&Number.isFinite(cy)&&r>=2 ? {el:c,cx,cy,r} : null;
+    }).filter(Boolean);
+  }
+  function findAnchorForLabel(textEl, circles) {
+    const labelBox=textEl.getBBox();
+    const center={x:labelBox.x+labelBox.width/2,y:labelBox.y+labelBox.height/2};
+    const name=pointLabelName(textEl.textContent);
+    let candidates=circles;
+    try {
+      const exact=circles.filter(c => {
+        const title=(c.el.querySelector('title')?.textContent||'') + ' ' + (c.el.getAttribute('aria-label')||'') + ' ' + (c.el.id||'');
+        return title.includes(name);
+      });
+      if(exact.length) candidates=exact;
+    } catch(_) {}
+    let best=null, bestD=Infinity;
+    for(const c of candidates){
+      const dx=c.cx-center.x, dy=c.cy-center.y, d=dx*dx+dy*dy;
+      if(d<bestD){best=c;bestD=d;}
+    }
+    return best;
+  }
+  function labelColor(node){
+    return node.getAttribute('fill') || getComputedStyle(node).fill || '#53677b';
+  }
+  function ensureCallouts(svg){
+    if(!svg || typeof svg.getBBox!=='function') return;
+    svg.querySelectorAll('.fm-callout-line,.fm-callout-end').forEach(n=>n.remove());
+    const circles=pointCircles(svg);
+    if(!circles.length) return;
+    const parent=svg.querySelector('g') || svg;
+    for(const textEl of pointLabelNodes(svg)){
+      const anchor=findAnchorForLabel(textEl,circles);
+      if(!anchor) continue;
+      const host=(textEl.closest('g') && textEl.closest('g').ownerSVGElement===svg) ? textEl.closest('g') : textEl;
+      let box;
+      try { box=host.getBBox(); } catch(_) { try { box=textEl.getBBox(); } catch(__) { continue; } }
+      const edge=nearestBoxPoint(box,anchor.cx,anchor.cy);
+      const dist=Math.hypot(anchor.cx-edge.x, anchor.cy-edge.y);
+      if(!(dist>4)) continue;
+      const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+      line.setAttribute('class','fm-callout-line');
+      line.setAttribute('x1',String(anchor.cx));
+      line.setAttribute('y1',String(anchor.cy));
+      line.setAttribute('x2',String(edge.x));
+      line.setAttribute('y2',String(edge.y));
+      line.setAttribute('stroke',labelColor(textEl));
+      line.setAttribute('stroke-width','1.6');
+      line.setAttribute('stroke-linecap','round');
+      line.setAttribute('opacity','0.9');
+      const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+      dot.setAttribute('class','fm-callout-end');
+      dot.setAttribute('cx',String(anchor.cx));
+      dot.setAttribute('cy',String(anchor.cy));
+      dot.setAttribute('r','1.8');
+      dot.setAttribute('fill',labelColor(textEl));
+      parent.insertBefore(line, host);
+      parent.insertBefore(dot, host);
+    }
+  }
   // Weather symbols are inline vectors, independent of OS emoji/fonts.
   const cloudPath = '<path d="M4.2 9.5H12a2.8 2.8 0 0 0 .1-5.6 4.1 4.1 0 0 0-7.9.9 2.35 2.35 0 0 0 0 4.7Z"/>';
   const weatherIcons = {
@@ -248,14 +323,34 @@
       node.nodeValue=node.nodeValue.replace(/\s*\([^)]*(?:МГГТ|MGGT|ЕФТ|EFT)[^)]*\)/giu,'').replace(/(?:МГГТ|MGGT)\s*[/·–—-]\s*(?:ЕФТ|EFT)|(?:ЕФТ|EFT)\s*[/·–—-]\s*(?:МГГТ|MGGT)/giu,'').replace(/МГГТ|MGGT|ЕФТ|EFT/giu,'');
     }
   }
+  let fmMutatingPlan=false, fmRefreshScheduled=false;
   function refresh() {
-    try { const comparison=el('fm-plan-comparison'); if(comparison) comparison.textContent=comparisonLabel(); prepare(); removeCrsLabels(); style.disabled=false; }
+    try {
+      const comparison=el('fm-plan-comparison');
+      if(comparison) comparison.textContent=comparisonLabel();
+      const planSvg=el('plan');
+      if(planSvg){ fmMutatingPlan=true; ensureCallouts(planSvg); fmMutatingPlan=false; }
+      prepare();
+      removeCrsLabels();
+      const printPlan=printRoot.querySelector('.fm-plan svg');
+      if(printPlan){ ensureCallouts(printPlan); }
+      style.disabled=false;
+    }
     catch (err) { style.disabled=true; printRoot.innerHTML=''; printRoot.style.display='none'; console.error('Fence print report:',err); }
   }
+  function scheduleRefresh() {
+    if(fmRefreshScheduled) return;
+    fmRefreshScheduled=true;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ fmRefreshScheduled=false; refresh(); }));
+  }
   for(const id of ['cycle','scale','mode','area','basemap','mapOpacity']){
-    const n=el(id); if(n)n.addEventListener(id==='mapOpacity'?'input':'change',refresh);
+    const n=el(id); if(n)n.addEventListener(id==='mapOpacity'?'input':'change',scheduleRefresh);
   }
   window.addEventListener('beforeprint',refresh);
   try { installWebHistory(); } catch(err) { console.error('Fence web history:',err); }
+  const planHost=el('plan')?.parentNode;
+  if(planHost){
+    new MutationObserver(() => { if(!fmMutatingPlan) scheduleRefresh(); }).observe(planHost,{childList:true,subtree:true});
+  }
   refresh();
 })();
