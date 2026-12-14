@@ -1,6 +1,6 @@
 from pathlib import Path
 from datetime import date
-import csv, json, math, re
+import csv, json, math, re, shutil
 root = Path(__file__).resolve().parent
 
 def read_points(path):
@@ -39,6 +39,14 @@ if known_dates!=sorted(known_dates): raise ValueError('Даты не соотв�
 s=(root/'index.html').read_text(encoding='utf-8')
 s,n=re.subn(r'/\* DATA_START \*/.*?/\* DATA_END \*/',lambda _: '/* DATA_START */'+json.dumps(cycles,ensure_ascii=False,allow_nan=False)+'/* DATA_END */',s,flags=re.S)
 if n!=1: raise ValueError('Не найден блок данных')
+# Print module is loaded after the existing inline dashboard script.
+# The dashboard source, coordinate transformation and calculations are unchanged.
+module = root/'print-report.js'
+if not module.is_file(): raise ValueError('Отсутствует print-report.js')
+if 'src="print-report.js"' not in s:
+    s,n=re.subn(r'</html\s*>\s*$', '<script src="print-report.js"></script>\n</html>',s,flags=re.I)
+    if n!=1: raise ValueError('Не найден закрывающий тег html')
 (root/'_site').mkdir(exist_ok=True)
 (root/'_site/index.html').write_text(s,encoding='utf-8')
-print(f'Validated and built {len(cycles)} cycles, {len(ids)} points')
+shutil.copyfile(module,root/'_site/print-report.js')
+print(f'Validated and built {len(cycles)} cycles, {len(ids)} points; full print report enabled')

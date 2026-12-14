@@ -1,0 +1,152 @@
+/* Fence Monitor v11: print-only history. Uses the dashboard's existing calc(). */
+(() => {
+  'use strict';
+  const el = id => document.getElementById(id);
+  const e = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const numeric = v => typeof v === 'number' && Number.isFinite(v);
+  const f = (v, sign = false) => !numeric(v) ? '—' : Math.abs(v) < .05 ? '0,0' : (v < 0 ? '−' : sign ? '+' : '') + Math.abs(v).toFixed(1).replace('.', ',');
+  const dateLabel = d => /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d;
+  const readOption = id => el(id)?.selectedOptions[0]?.textContent || '—';
+  const style = document.createElement('style');
+  style.textContent = `
+    #fm-print { display:none; }
+    @media print {
+      @page { size:A4 portrait; margin:12mm 12mm 13mm; }
+      html,body { background:#fff!important; color:#17283b!important; margin:0!important; padding:0!important; }
+      main { max-width:none!important; width:auto!important; margin:0!important; padding:0!important; }
+      main > :not(#fm-print) { display:none!important; }
+      #fm-print { display:block!important; font:10pt/1.35 system-ui,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+      #fm-print * { box-sizing:border-box; }
+      #fm-print .fm-sheet { margin:0; padding:0; border:0; border-radius:0; break-after:page; page-break-after:always; break-inside:avoid; }
+      #fm-print .fm-sheet:last-child { break-after:auto; page-break-after:auto; }
+      #fm-print .fm-kicker { font-size:9pt; font-weight:600; color:#53677b; margin:0 0 2mm; }
+      #fm-print h1 { font-size:20pt; line-height:1.15; margin:0 0 3mm; }
+      #fm-print h2 { font-size:16pt; line-height:1.2; margin:0 0 2mm; }
+      #fm-print h3 { font-size:11pt; margin:0 0 1.5mm; }
+      #fm-print p { margin:0 0 2mm; line-height:1.35; }
+      #fm-print .fm-note { color:#53677b; font-size:9pt; }
+      #fm-print .fm-rule { border-top:1px solid #d5dfe8; margin:3mm 0; }
+      #fm-print .fm-footer { color:#53677b; border-top:1px solid #d5dfe8; padding-top:2mm; margin-top:3mm; font-size:8pt; display:flex; justify-content:space-between; }
+      #fm-print svg { display:block; width:100%; height:auto; overflow:visible; }
+      #fm-print .fm-plan svg { max-height:154mm; }
+      #fm-print .fm-vertical svg { max-height:66mm; }
+      #fm-print .fm-pair { display:grid; grid-template-columns:1fr 1fr; gap:4mm; }
+      #fm-print .fm-point { break-inside:avoid; border-top:1px solid #d5dfe8; padding:3mm 0 2mm; }
+      #fm-print .fm-chart-title { font-weight:600; font-size:9pt; margin:0 0 1mm; }
+      #fm-print .fm-chart { border:1px solid #e1e7ed; padding:1mm; border-radius:2mm; }
+      #fm-print table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
+      #fm-print th,#fm-print td { border-bottom:1px solid #dbe3eb; padding:1.05mm 1mm; text-align:right; font-size:9pt; line-height:1.2; vertical-align:middle; white-space:nowrap; }
+      #fm-print th { background:#edf3f7; font-weight:600; }
+      #fm-print td:first-child,#fm-print th:first-child { text-align:left; width:17mm; }
+      #fm-print .fm-matrix { margin:0 0 1.8mm; }
+      #fm-print .fm-matrix th,#fm-print .fm-matrix td { padding:.40mm .65mm; font-size:8pt; }
+      #fm-print .fm-matrix th { text-align:center; }
+      #fm-print .fm-matrix td:first-child,#fm-print .fm-matrix th:first-child { text-align:left; width:14mm; }
+      #fm-print .fm-date { display:block; font-size:6.8pt; font-weight:400; margin-top:.5mm; color:#53677b; }
+      #fm-print .fm-na { color:#7a8793; }
+      #fm-print .fm-legend { margin:1mm 0; font-size:9pt; }
+      #fm-print .fm-legend span { margin-right:3mm; white-space:nowrap; }
+      #fm-print .fm-caption { font-size:9pt; color:#53677b; margin-bottom:2mm; }
+    }`;
+  document.head.append(style);
+  const printRoot = document.createElement('div');
+  printRoot.id = 'fm-print';
+  document.querySelector('main').append(printRoot);
+
+  // Common vertical ranges per metric let readers compare different points.
+  const nice = x => { const p = 10 ** Math.floor(Math.log10(Math.max(1, x))); return [1,2,5,10].find(v => v*p >= x)*p; };
+  function range(history, key, nonnegative = false, indices = ids.map((_,i)=>i)) {
+    let max = 1;
+    for (const d of history) for (const i of indices) if(numeric(d[i][key])) max = Math.max(max, Math.abs(d[i][key]));
+    const bound = nice(max * 1.06);
+    return nonnegative ? [0,bound] : [-bound,bound];
+  }
+  function chart(values, bounds, color) {
+    const W=340,H=142,L=39,R=329,T=9,B=107;
+    const [lo,hi]=bounds, x=j=>values.length===1?(L+R)/2:L+j*(R-L)/(values.length-1), y=v=>B-(v-lo)/(hi-lo)*(B-T);
+    const tx=(a,b,t,anchor='middle',fill='#53677b',size=10)=>`<text x="${a}" y="${b}" text-anchor="${anchor}" fill="${fill}" font-size="${size}">${e(t)}</text>`;
+    let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Динамика смещения по всем циклам, мм" xmlns="http://www.w3.org/2000/svg">`;
+    for(let i=0;i<=4;i++) {const v=lo+(hi-lo)*i/4, yy=y(v); s+=`<line x1="${L}" y1="${yy}" x2="${R}" y2="${yy}" stroke="${Math.abs(v)<1e-8?'#8795a3':'#e1e7ed'}" stroke-width="${Math.abs(v)<1e-8?1.3:0.8}"/>`+tx(L-4,yy+3,f(v),'end');}
+    s+=`<line x1="${L}" y1="${T}" x2="${L}" y2="${B}" stroke="#c6d0da"/>`;
+    const stride=Math.max(1,Math.ceil((values.length-1)/5));
+    for(let j=0;j<values.length;j++) {
+      if(j===0 || j===values.length-1 || (j%stride===0 && values.length-1-j>=stride*.65)) s+=tx(x(j),B+15,'Ц'+cycles[j].number);
+    }
+    let d='', open=false;
+    values.forEach((v,j)=>{if(numeric(v)){d+=(open?'L':'M')+x(j)+' '+y(v)+' ';open=true;}else open=false;});
+    s+=`<path d="${d}" stroke="${color}" fill="none" stroke-width="2" stroke-linejoin="round"/>`;
+    const radius=values.length>40?1.3:2.6;
+    values.forEach((v,j)=>{if(numeric(v))s+=`<circle cx="${x(j)}" cy="${y(v)}" r="${radius}" fill="${color}"><title>Цикл ${e(cycles[j].number)} · ${e(dateLabel(cycles[j].date))}: ${e(f(v,true))} мм</title></circle>`;});
+    s+=tx((L+R)/2,137,'Цикл наблюдений','middle','#53677b',9);
+    return s+'</svg>';
+  }
+  function cloneSvg(id) {
+    const original=el(id); if(!original) return '';
+    const clone=original.cloneNode(true);
+    const localIds=new Map();
+    for(const n of [clone,...clone.querySelectorAll('[id]')]) if(n.id){localIds.set(n.id,'fm-copy-'+n.id);n.id='fm-copy-'+n.id;}
+    for(const n of [clone,...clone.querySelectorAll('*')]) for(const attr of [...n.attributes]){
+      let val=attr.value;
+      for(const [oldId,newId] of localIds){val=val.split('url(#'+oldId+')').join('url(#'+newId+')');if(val==='#'+oldId)val='#'+newId;}
+      if(val!==attr.value)n.setAttribute(attr.name,val);
+    }
+    return clone.outerHTML;
+  }
+  function matrix(title,key,history,first,last,signed) {
+    const inds=ids.map((_,i)=>i);
+    const head=cycles.slice(first,last).map(c=>`<th>Ц${e(c.number)}<span class="fm-date">${e(c.date==='Дата не указана'?'без даты':dateLabel(c.date))}</span></th>`).join('');
+    const rows=inds.map(i=>`<tr><td>${e(ids[i])}</td>${history.slice(first,last).map(d=>{const v=d[i][key];return `<td${numeric(v)?'':' class="fm-na"'}>${f(v,signed)}</td>`;}).join('')}</tr>`).join('');
+    return `<h3>${title}, мм</h3><table class="fm-matrix"><thead><tr><th>Точка</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  function prepare() {
+    const selected=Math.max(0,Math.min(cycles.length-1,Number(el('cycle').value)||0));
+    const c=cycles[selected], latest=cycles[cycles.length-1];
+    const history=cycles.map(c=>calc(c.p));
+    const d=history[selected];
+    const boundsCross=range(history,'cross'), boundsVert=range(history,'dh');
+    const boundsFull=range(history,'s',true,ids.map((_,i)=>i).filter(i=>!axes[i]));
+    const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
+    const sheets=[];
+    const sheet=(title,body,kicker='Геодезический мониторинг забора')=>sheets.push(`<section class="fm-sheet"><p class="fm-kicker">${e(kicker)}</p><h2>${title}</h2><p class="fm-note">${e(period)}</p>${body}</section>`);
+    const planTitle=`Цикл №${c.number} · ${dateLabel(c.date)}`;
+    const summary=[...el('cards').children].map(n=>{const value=n.querySelector('strong');return value?`${n.firstChild.textContent.trim()}: ${value.textContent}`:n.textContent;}).join(' · ');
+    sheet('1. План забора',`<p><b>${e(planTitle)}</b> · относительно нулевого цикла</p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><p>${e(summary)}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p>`);
+    const snapshotRows=ids.map((id,i)=>`<tr><td>${e(id)}</td>${[['dx',true],['dy',true],['s',false],['cross',true],['dh',true]].map(([k,sign])=>`<td>${f(d[i][k],sign)}</td>`).join('')}</tr>`).join('');
+    sheet('2. Ведомость выбранного цикла',`<p><b>${e(planTitle)}</b> · относительно нулевого цикла</p><h3>Вертикальные смещения, мм</h3><div class="fm-vertical">${cloneSvg('vertical')}</div><p class="fm-note">Плюс — подъём, минус — осадка.</p><table><thead><tr><th>Точка</th><th>ΔE, мм</th><th>ΔN, мм</th><th>Гориз., мм</th><th>Попер., мм</th><th>ΔH, мм</th></tr></thead><tbody>${snapshotRows}</tbody></table><p class="fm-note">Абсолютные высотные отметки не выводятся. Измеренное отклонение само по себе не доказывает деформацию; значимость и допуски оцениваются по программе наблюдений.</p>`);
+    for(let first=0;first<ids.length;first+=3){
+      const points=ids.slice(first,first+3).map((id,j)=>{
+        const i=first+j, key=axes[i]?'cross':'s';
+        const left=history.map(d=>d[i][key]), right=history.map(d=>d[i].dh);
+        const label=key==='cross'?'Поперечное смещение, мм':'Полное горизонтальное, мм';
+        const rangeLeft=key==='cross'?boundsCross:boundsFull;
+        return `<div class="fm-point"><h3>Точка ${e(id)}${key==='s'?' · дополнительная / без локальной нормали':''}</h3><div class="fm-pair"><div class="fm-chart"><p class="fm-chart-title">${label}</p>${chart(left,rangeLeft,'#1769ad')}</div><div class="fm-chart"><p class="fm-chart-title">Вертикальное смещение, мм</p>${chart(right,boundsVert,'#b45b34')}</div></div><p class="fm-note">Последний цикл №${e(latest.number)}: ${key==='cross'?'поперечное':'горизонтальное'} ${f(left.at(-1),key==='cross')} мм · вертикальное ${f(right.at(-1),true)} мм.</p></div>`;
+      }).join('');
+      sheet('3. Динамика по контрольным точкам',`<p class="fm-caption">Все опубликованные циклы относительно нулевого. Одинаковый масштаб для графиков одного показателя; для полного горизонтального смещения X8 — отдельная шкала. Ось времени показывает порядок циклов, а не равные интервалы времени. Даты — в сводных таблицах.</p>${points}`);
+    }
+    for(let first=0;first<cycles.length;first+=8){
+      const last=Math.min(first+8,cycles.length);
+      sheet('4. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. Все значения относительно нулевого цикла; — означает, что показатель не определяется.</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}${matrix('Полное горизонтальное смещение','s',history,first,last,false)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка. Полное горизонтальное — модуль вектора, без знака.</p>`);
+    }
+    printRoot.innerHTML=sheets.map((html,i)=>html.replace('</section>',`<div class="fm-footer"><span>Мониторинг · смещения в мм</span><span>${i+1} / ${sheets.length}</span></div></section>`)).join('');
+  }
+  // Generate at load/change so that the printable map has time to use cached tiles.
+  // beforeprint refreshes the report for the current view, including Ctrl+P.
+  // Errors fall back to the original print layout rather than an empty document.
+  function removeCrsLabels() {
+    const walker=document.createTreeWalker(printRoot,NodeFilter.SHOW_TEXT);
+    const nodes=[]; while(walker.nextNode()) nodes.push(walker.currentNode);
+    for(const node of nodes){
+      if(node.parentElement?.closest('style,script')) continue;
+      node.nodeValue=node.nodeValue.replace(/\s*\([^)]*(?:МГГТ|MGGT|ЕФТ|EFT)[^)]*\)/giu,'').replace(/(?:МГГТ|MGGT)\s*[/·–—-]\s*(?:ЕФТ|EFT)|(?:ЕФТ|EFT)\s*[/·–—-]\s*(?:МГГТ|MGGT)/giu,'').replace(/МГГТ|MGGT|ЕФТ|EFT/giu,'');
+    }
+  }
+  function refresh() {
+    try { prepare(); removeCrsLabels(); style.disabled=false; }
+    catch (err) { style.disabled=true; printRoot.innerHTML=''; printRoot.style.display='none'; console.error('Fence print report:',err); }
+  }
+  for(const id of ['cycle','scale','mode','area','basemap','mapOpacity']){
+    const n=el(id); if(n)n.addEventListener(id==='mapOpacity'?'input':'change',refresh);
+  }
+  window.addEventListener('beforeprint',refresh);
+  refresh();
+})();
