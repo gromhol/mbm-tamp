@@ -1,4 +1,4 @@
-/* Fence Monitor v12: shared web and print history. Uses the dashboard's existing calc(). */
+/* Fence Monitor v13: streamlined web and print history. Uses the dashboard's existing calc(). */
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -6,11 +6,17 @@
   const numeric = v => typeof v === 'number' && Number.isFinite(v);
   const f = (v, sign = false) => !numeric(v) ? '—' : Math.abs(v) < .05 ? '0,0' : (v < 0 ? '−' : sign ? '+' : '') + Math.abs(v).toFixed(1).replace('.', ',');
   const dateLabel = d => /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('.') : d;
+  const cycleLabel = c => `Цикл №${c.number} (${dateLabel(c.date)})`;
+  const baselineLabel = () => `База сравнения: ${cycleLabel(cycles[0])}.`;
+  const selectedCycle = () => cycles[Math.max(0,Math.min(cycles.length-1,Number(el('cycle').value)||0))];
+  const comparisonLabel = () => `На плане: ${cycleLabel(selectedCycle())} относительно ${cycleLabel(cycles[0])}.`;
   const readOption = id => el(id)?.selectedOptions[0]?.textContent || '—';
   const style = document.createElement('style');
   style.textContent = `
     #fm-print { display:none; }
     @media screen {
+      .fm-obsolete { display:none!important; }
+      #fm-plan-comparison { padding:8px 12px; border-left:3px solid #82919f; background:#edf3f7; font-weight:600; }
       #fm-web-history, #fm-web-matrices { min-width:0; }
       #fm-web-history *, #fm-web-matrices * { box-sizing:border-box; }
       #fm-web-history .fm-point { border-top:1px solid #d5dfe8; padding:16px 0 12px; }
@@ -138,22 +144,22 @@
     const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
     const historySection=document.createElement('section');
     historySection.id='fm-web-history';
-    historySection.innerHTML=`<h2>3. Динамика по контрольным точкам</h2><p class="fm-note">${e(period)}</p><p class="fm-caption">${historyCaption}</p>${ids.map((id,i)=>pointBlock(id,i,history,boundsCross,boundsVert,boundsFull,latest)).join('')}`;
+    historySection.innerHTML=`<h2>2. Динамика по контрольным точкам</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p><p class="fm-caption">${historyCaption}</p>${ids.map((id,i)=>pointBlock(id,i,history,boundsCross,boundsVert,boundsFull,latest)).join('')}`;
     const matrixSection=document.createElement('section');
     matrixSection.id='fm-web-matrices';
-    matrixSection.innerHTML=`<h2>4. Сводные таблицы динамики</h2><p class="fm-caption">${e(period)}. Все значения относительно нулевого цикла; — означает, что показатель не определяется. При необходимости прокрутите таблицу вправо.</p>${['cross','dh'].map((key,i)=>matrix(i?'Вертикальное смещение':'Поперечное смещение',key,history,0,cycles.length,true).replace('<table','<div class="fm-scroll" tabindex="0" role="region" aria-label="'+(i?'Вертикальные':'Поперечные')+' смещения по всем циклам"><table').replace('</table>','</table></div>')).join('')}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`;
-    // Keep original dashboard nodes alive: render() still updates them on each cycle change.
-    const oldTrend=el('trend')?.closest('section');
-    const verticalSection=el('vertical')?.closest('section');
-    const oldTable=el('rows')?.closest('section');
-    if(oldTrend) oldTrend.hidden=true;
-    if(verticalSection && oldTable && verticalSection!==oldTable){
-      const heading=verticalSection.querySelector('h2');
-      if(heading) heading.textContent='2. Ведомость выбранного цикла и вертикальные смещения';
-      const sub=document.createElement('h3');sub.textContent='Ведомость смещений, мм';
-      verticalSection.append(sub);
-      for(const child of [...oldTable.children]) if(child.tagName!=='H2') verticalSection.append(child);
-      oldTable.remove();
+    matrixSection.innerHTML=`<h2>3. Сводные таблицы динамики</h2><p class="fm-caption">${e(period)}. ${e(baselineLabel())} Все значения относительно нулевого цикла; — означает, что показатель не определяется. При необходимости прокрутите таблицу вправо.</p>${['cross','dh'].map((key,i)=>matrix(i?'Вертикальное смещение':'Поперечное смещение',key,history,0,cycles.length,true).replace('<table','<div class="fm-scroll" tabindex="0" role="region" aria-label="'+(i?'Вертикальные':'Поперечные')+' смещения по всем циклам"><table').replace('</table>','</table></div>')).join('')}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`;
+    // Keep the original SVGs, selects and table nodes alive for render(), but hide the redundant sections.
+    for (const id of ['trend','vertical','rows']) {
+      const section=el(id)?.closest('section');
+      if(section){ section.hidden=true; section.classList.add('fm-obsolete'); }
+    }
+    const planSection=el('plan')?.closest('section');
+    if(planSection){
+      const comparison=document.createElement('p');
+      comparison.id='fm-plan-comparison';
+      comparison.textContent=comparisonLabel();
+      const heading=planSection.querySelector('h2');
+      if(heading) heading.after(comparison); else planSection.prepend(comparison);
     }
     // Remove visible coordinate-reference labels, without changing projection constants or math.
     const osmOption=el('basemap')?.querySelector('option[value="osm"]');
@@ -170,27 +176,21 @@
     main.insertBefore(matrixSection,printRoot);
   }
   function prepare() {
-    const selected=Math.max(0,Math.min(cycles.length-1,Number(el('cycle').value)||0));
-    const c=cycles[selected], latest=cycles[cycles.length-1];
+    const latest=cycles[cycles.length-1];
     const history=cycles.map(c=>calc(c.p));
-    const d=history[selected];
     const boundsCross=range(history,'cross'), boundsVert=range(history,'dh');
     const boundsFull=range(history,'s',true,ids.map((_,i)=>i).filter(i=>!axes[i]));
     const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
     const sheets=[];
-    const sheet=(title,body,kicker='Геодезический мониторинг забора')=>sheets.push(`<section class="fm-sheet"><p class="fm-kicker">${e(kicker)}</p><h2>${title}</h2><p class="fm-note">${e(period)}</p>${body}</section>`);
-    const planTitle=`Цикл №${c.number} · ${dateLabel(c.date)}`;
-    const summary=[...el('cards').children].map(n=>{const value=n.querySelector('strong');return value?`${n.firstChild.textContent.trim()}: ${value.textContent}`:n.textContent;}).join(' · ');
-    sheet('1. План забора',`<p><b>${e(planTitle)}</b> · относительно нулевого цикла</p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><p>${e(summary)}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p>`);
-    const snapshotRows=ids.map((id,i)=>`<tr><td>${e(id)}</td>${[['dx',true],['dy',true],['s',false],['cross',true],['dh',true]].map(([k,sign])=>`<td>${f(d[i][k],sign)}</td>`).join('')}</tr>`).join('');
-    sheet('2. Ведомость выбранного цикла',`<p><b>${e(planTitle)}</b> · относительно нулевого цикла</p><h3>Вертикальные смещения, мм</h3><div class="fm-vertical">${cloneSvg('vertical')}</div><p class="fm-note">Плюс — подъём, минус — осадка.</p><table><thead><tr><th>Точка</th><th>ΔE, мм</th><th>ΔN, мм</th><th>Гориз., мм</th><th>Попер., мм</th><th>ΔH, мм</th></tr></thead><tbody>${snapshotRows}</tbody></table><p class="fm-note">Абсолютные высотные отметки не выводятся. Измеренное отклонение само по себе не доказывает деформацию; значимость и допуски оцениваются по программе наблюдений.</p>`);
+    const sheet=(title,body,kicker='Геодезический мониторинг забора')=>sheets.push(`<section class="fm-sheet"><p class="fm-kicker">${e(kicker)}</p><h2>${title}</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p>${body}</section>`);
+    sheet('1. План забора',`<p><b>${e(comparisonLabel())}</b></p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p><p class="fm-note">Измеренное отклонение само по себе не доказывает деформацию; значимость и допуски оцениваются по программе наблюдений.</p>`);
     for(let first=0;first<ids.length;first+=3){
       const points=ids.slice(first,first+3).map((id,j)=>pointBlock(id,first+j,history,boundsCross,boundsVert,boundsFull,latest)).join('');
-      sheet('3. Динамика по контрольным точкам',`<p class="fm-caption">${historyCaption}</p>${points}`);
+      sheet('2. Динамика по контрольным точкам',`<p class="fm-caption">${historyCaption}</p>${points}`);
     }
     for(let first=0;first<cycles.length;first+=8){
       const last=Math.min(first+8,cycles.length);
-      sheet('4. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. Все значения относительно нулевого цикла; — означает, что показатель не определяется.</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`);
+      sheet('3. Сводные таблицы динамики',`<p class="fm-caption">Циклы №${e(cycles[first].number)}–${e(cycles[last-1].number)}. Все значения относительно нулевого цикла; — означает, что показатель не определяется.</p>${matrix('Поперечное смещение','cross',history,first,last,true)}${matrix('Вертикальное смещение','dh',history,first,last,true)}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`);
     }
     printRoot.innerHTML=sheets.map((html,i)=>html.replace('</section>',`<div class="fm-footer"><span>Мониторинг · смещения в мм</span><span>${i+1} / ${sheets.length}</span></div></section>`)).join('');
   }
@@ -206,7 +206,7 @@
     }
   }
   function refresh() {
-    try { prepare(); removeCrsLabels(); style.disabled=false; }
+    try { const comparison=el('fm-plan-comparison'); if(comparison) comparison.textContent=comparisonLabel(); prepare(); removeCrsLabels(); style.disabled=false; }
     catch (err) { style.disabled=true; printRoot.innerHTML=''; printRoot.style.display='none'; console.error('Fence print report:',err); }
   }
   for(const id of ['cycle','scale','mode','area','basemap','mapOpacity']){
