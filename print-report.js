@@ -1,4 +1,4 @@
-/* Fence Monitor v14: compact horizontal charts, vertical values in matrices only. Uses the dashboard's existing calc(). */
+/* Fence Monitor v15: compact charts and descriptive trend signals. Uses the dashboard's existing calc(). */
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -14,6 +14,15 @@
   const style = document.createElement('style');
   style.textContent = `
     #fm-print { display:none; }
+    .fm-signal { border:1px solid #d5dfe8; border-radius:6px; padding:10px 12px; margin:10px 0 14px; }
+    .fm-signal h3 { margin:0 0 6px; }
+    .fm-signal p { margin:4px 0; }
+    .fm-signal table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+    .fm-signal th,.fm-signal td { text-align:right; padding:5px 6px; border-bottom:1px solid #dbe3eb; }
+    .fm-signal th:first-child,.fm-signal td:first-child { text-align:left; }
+    .fm-signal th { background:#edf3f7; }
+    .fm-signal .fm-scroll { overflow-x:auto; }
+    .fm-signal .fm-note { font-size:12px; color:#53677b; }
     @media screen {
       .fm-obsolete { display:none!important; }
       #fm-plan-comparison { padding:8px 12px; border-left:3px solid #82919f; background:#edf3f7; font-weight:600; }
@@ -59,9 +68,13 @@
       #fm-print .fm-rule { border-top:1px solid #d5dfe8; margin:3mm 0; }
       #fm-print .fm-footer { color:#53677b; border-top:1px solid #d5dfe8; padding-top:2mm; margin-top:3mm; font-size:8pt; display:flex; justify-content:space-between; }
       #fm-print svg { display:block; width:100%; height:auto; overflow:visible; }
-      #fm-print .fm-plan svg { max-height:154mm; }
+      #fm-print .fm-plan svg { max-height:121mm; }
       #fm-print .fm-vertical svg { max-height:66mm; }
       #fm-print .fm-history-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3mm 4mm; }
+      #fm-print .fm-signal { padding:2mm; margin:2mm 0 3mm; }
+      #fm-print .fm-signal p { font-size:8pt; margin:0 0 1mm; }
+      #fm-print .fm-signal th,#fm-print .fm-signal td { padding:.65mm; font-size:8pt; }
+      #fm-print .fm-signal th:first-child,#fm-print .fm-signal td:first-child { width:17mm; }
       #fm-print .fm-point { break-inside:avoid; border:1px solid #d5dfe8; border-radius:2mm; padding:2mm; min-width:0; }
       #fm-print .fm-chart-title { font-weight:600; font-size:9pt; margin:0 0 1mm; }
       #fm-print .fm-chart { min-width:0; }
@@ -129,6 +142,39 @@
     const rows=inds.map(i=>`<tr><td>${e(ids[i])}</td>${history.slice(first,last).map(d=>{const v=d[i][key];return `<td${numeric(v)?'':' class="fm-na"'}>${f(v,signed)}</td>`;}).join('')}</tr>`).join('');
     return `<h3>${title}, мм</h3><table class="fm-matrix"><thead><tr><th>Точка</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
   }
+  // Descriptive signals only: no assumed precision or safety limits.
+  // Use increments rounded to the displayed 0.1 mm, so invisible changes never count.
+  const rounded = v => Math.sign(v)*Math.round(Math.abs(v)*10+1e-9)/10;
+  function dayGap(a,b) {
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(a)||!/^\d{4}-\d{2}-\d{2}$/.test(b)) return null;
+    const days=(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000;
+    return Number.isFinite(days)&&days>0?days:null;
+  }
+  function signalSummary(history) {
+    const last=history.length-1;
+    const duration=last>0?dayGap(cycles[last-1].date,cycles[last].date):null;
+    const candidates=ids.map((id,i)=>{
+      if(!axes[i]||last<1) return null;
+      const values=history.map(d=>d[i].cross);
+      if(!numeric(values[last])||!numeric(values[last-1])) return null;
+      const delta=rounded(values[last]-values[last-1]);
+      const sign=Math.sign(delta); let run=0;
+      if(sign) for(let j=last;j>0;j--){
+        if(!numeric(values[j])||!numeric(values[j-1])||Math.sign(rounded(values[j]-values[j-1]))!==sign)break;
+        run++;
+      }
+      return {id,value:values[last],delta,run,rate:duration?(values[last]-values[last-1])/duration:null};
+    }).filter(Boolean);
+    // Prioritize persistent trends by accumulated magnitude; additionally show the largest recent change.
+    const persistent=candidates.filter(r=>r.run>=2).sort((a,b)=>Math.abs(b.value)-Math.abs(a.value));
+    const shown=persistent.slice(0,3);
+    const recent=candidates.filter(r=>r.delta!==0).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))[0];
+    if(recent&&!shown.some(r=>r.id===recent.id))shown.push(recent);
+    const interval=last>0?`${cycleLabel(cycles[last-1])} → ${cycleLabel(cycles[last])}${duration?` · ${duration} сут.`:''}`:'Повторных наблюдений пока нет.';
+    const rows=shown.map(r=>`<tr><td>${e(r.id)}</td><td>${f(r.value,true)}</td><td>${f(r.delta,true)}</td><td>${r.rate===null?'—':(Math.abs(r.rate)<.005?'0,00':(r.rate<0?'−':'+')+Math.abs(r.rate).toFixed(2).replace('.',','))}</td><td>${r.run}</td></tr>`).join('');
+    const groupNote='X1–X8: обратная засечка по 4 маркам, решение около 1–2 мм; S3, S2, M4, S1: другой комплект из 4 марок, около 3–4 мм. CX-105; часть измерений без отражателя. Эти показатели не являются оценкой точности смещений.';
+    return `<div class="fm-signal"><h3>Оперативная оценка динамики</h3><p class="fm-note">Последний интервал: ${e(interval)}. Накопленные значения — от нулевого цикла.</p>${shown.length?`<div class="fm-scroll"><table aria-label="Точки для внимания"><thead><tr><th>Точка</th><th>Накопл., мм</th><th>Δ за период, мм</th><th>мм/сут.</th><th>Подряд*</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<p>${last===0?'Динамику можно оценить после повторных наблюдений.':'Ненулевых изменений поперечного положения в последнем интервале не выделено при округлении до 0,1 мм.'}</p>`}<p class="fm-note">* Число последних однонаправленных приращений подряд (от 0,1 мм после округления). Показаны до трёх точек с ≥2 такими приращениями, по модулю накопленного смещения, и точка с наибольшим изменением за последний интервал (если отличается). ${persistent.length>3?`Всего точек с повторяющейся динамикой: ${persistent.length}.`:''} Это ориентир для внимания, не критерий достоверности или опасности.</p><p class="fm-note">${groupNote} X8 в автоматическую оценку не входит; в циклах 1 и 2 использованы подставленные исходные координаты, а не измерения.</p></div>`;
+  }
   function pointBlock(id,i,history,boundsCross,boundsFull,latest) {
     const key=axes[i]?'cross':'s';
     const values=history.map(d=>d[i][key]);
@@ -145,7 +191,7 @@
     const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
     const historySection=document.createElement('section');
     historySection.id='fm-web-history';
-    historySection.innerHTML=`<h2>2. Динамика по контрольным точкам</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p><p class="fm-caption">${historyCaption}</p><div class="fm-history-grid">${ids.map((id,i)=>pointBlock(id,i,history,boundsCross,boundsFull,latest)).join('')}</div>`;
+    historySection.innerHTML=`<h2>2. Динамика по контрольным точкам</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p><p class="fm-caption">${historyCaption}</p>${signalSummary(history)}<div class="fm-history-grid">${ids.map((id,i)=>pointBlock(id,i,history,boundsCross,boundsFull,latest)).join('')}</div>`;
     const matrixSection=document.createElement('section');
     matrixSection.id='fm-web-matrices';
     matrixSection.innerHTML=`<h2>3. Сводные таблицы динамики</h2><p class="fm-caption">${e(period)}. ${e(baselineLabel())} Все значения относительно нулевого цикла; — означает, что показатель не определяется. При необходимости прокрутите таблицу вправо.</p>${['cross','dh'].map((key,i)=>matrix(i?'Вертикальное смещение':'Поперечное смещение',key,history,0,cycles.length,true).replace('<table','<div class="fm-scroll" tabindex="0" role="region" aria-label="'+(i?'Вертикальные':'Поперечные')+' смещения по всем циклам"><table').replace('</table>','</table></div>')).join('')}<p class="fm-note">Поперечное: + вправо, − влево. Вертикальное: + подъём, − осадка.</p>`;
@@ -184,7 +230,7 @@
     const period=`Циклы №${cycles[0].number}–${latest.number} · ${cycles.length} циклов · ${ids.length} точек`;
     const sheets=[];
     const sheet=(title,body,kicker='Геодезический мониторинг забора')=>sheets.push(`<section class="fm-sheet"><p class="fm-kicker">${e(kicker)}</p><h2>${title}</h2><p class="fm-note">${e(period)}. ${e(baselineLabel())}</p>${body}</section>`);
-    sheet('1. План забора',`<p><b>${e(comparisonLabel())}</b></p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p><p class="fm-note">Измеренное отклонение само по себе не доказывает деформацию; значимость и допуски оцениваются по программе наблюдений.</p>`);
+    sheet('1. План забора',`<p><b>${e(comparisonLabel())}</b></p><p class="fm-note">${e(readOption('area'))} · ${e(readOption('mode'))} · ${e(/openstreetmap|osm/i.test(readOption('basemap'))?'OpenStreetMap':'Без подложки')}</p><div class="fm-plan">${cloneSvg('plan')}</div><div class="fm-legend">${el('legend').innerHTML}</div><p class="fm-note">${e(el('planNote').textContent)}</p><p class="fm-note">Север сетки сверху. Поперечные смещения: + вправо, − влево по ходу X1 → S1. X8 — отдельная точка, для неё показывается полный горизонтальный вектор. Подложка, если включена, используется только для ориентирования.</p><p class="fm-note">Измеренное отклонение само по себе не доказывает деформацию; значимость и допуски оцениваются по программе наблюдений.</p>${signalSummary(history)}`);
     for(let first=0;first<ids.length;first+=6){
       const points=ids.slice(first,first+6).map((id,j)=>pointBlock(id,first+j,history,boundsCross,boundsFull,latest)).join('');
       sheet('2. Динамика по контрольным точкам',`<p class="fm-caption">${historyCaption}</p><div class="fm-history-grid">${points}</div>`);
